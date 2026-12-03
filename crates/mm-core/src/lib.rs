@@ -94,8 +94,8 @@ pub(crate) use presets::{
     ready_presets_format,
 };
 pub(crate) use schema::{
-    build_undo, item_files, item_files_service, item_in_body, item_replacement, schema_build, schema_cosmetics,
-    schema_harvest,
+    build_undo, item_files, item_files_service, item_in_body, item_replacement, match_hold, schema_build,
+    schema_cosmetics, schema_harvest,
 };
 pub use schema::{schema_deploy, schema_merge, schema_service};
 pub(crate) use tools::{creator, resource_compiler, run_process, toolchain, wine, workshop_tools};

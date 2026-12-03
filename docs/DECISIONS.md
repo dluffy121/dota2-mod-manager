@@ -543,6 +543,29 @@ the uninstaller takes it out.
 
 *Check:* `node --test test/notice-text.test.ts`, and `crates/mm-core/src/app/notice_text.rs` for every word of it.
 
+### Match mode learns the hero from Dota and restarts the game to use it
+
+Hiding a hero's looks from everybody else would be simplest done inside the running game, and the
+app does not reach into the running game (ROADMAP.md). So the hero comes from Game State
+Integration, the feed Valve gives any program that asks, and the looks change the only way Dota
+takes them: at its start. Restart & play closes Dota and starts it again, and the player reconnects.
+It costs a reload in the draft, which players who wanted this did by hand before.
+
+The library is not changed to do it. Switching the other heroes' picks off and back on would have
+moved the ticks, the looks and the presets with every match, and a crash in between would have left
+them off. The hold lives in the build's copy of the records only, so turning match mode off has
+nothing to put back.
+
+Two things follow from Dota's side. Dota posts nothing without `-gamestateintegration`; Play adds
+it when Steam's options lack it, and Steam asks the player to confirm each time. Whether Steam adds
+a link's arguments to the saved launch options or replaces them is written down nowhere, so the
+saved options go in the link as well: either way Dota starts with them, and a `-language` among them
+still picks the mods' folder. And the match id is never written to the log: the end of the log
+goes with a crash report, and a match id beside the hero played finds the player's account.
+
+*Check:* `cargo test -p mm-core --lib -- gsi owner_match match_hold schema_service` and
+`node --test test/match-pill.test.ts`.
+
 ---
 
 ## Known gaps

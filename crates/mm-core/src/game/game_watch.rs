@@ -41,6 +41,31 @@ pub fn dota_is_running() -> bool {
     }
 }
 
+/// Ask Dota to close, as its window's close button does; with `force`, end it as Task Manager
+/// does. Only match mode's Restart & play closes the game (owner/owner_match.rs), and only when
+/// the player presses it.
+pub fn close_dota(force: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    let out = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        // without /F, taskkill asks the game's window to close
+        let args: &[&str] = if force { &["/F", "/IM", "dota2.exe"] } else { &["/IM", "dota2.exe"] };
+        Command::new("taskkill").args(args).creation_flags(CREATE_NO_WINDOW).output()
+    };
+    #[cfg(not(windows))]
+    let out = {
+        let args: &[&str] = if force { &["-KILL", "-x", "dota2"] } else { &["-x", "dota2"] };
+        Command::new("pkill").args(args).output()
+    };
+    let out = out.map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
 /// Whether a process with exactly this name runs. `-x` and never `-f`: the latter would also
 /// match the Steam command line that mentions the game.
 #[cfg(not(windows))]

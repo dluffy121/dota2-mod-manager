@@ -44,6 +44,7 @@ pub fn defaults() -> Map<String, Value> {
         "everyoneLeftOut": [],
         "matchMode": false,
         "matchModeToken": null,
+        "matchHero": null,
         "schemaPending": false,
         "toolsPromptSeen": false,
         "showAdult": null,

@@ -227,13 +227,26 @@ export interface MatchState {
   /** luna: what the builder's slots and the portraits go by */
   heroId: string | null;
   heroName: string | null;
+  /** the hero whose looks the game is built with (settings matchHero); null: no hero's */
+  applied: string | null;
+  appliedName: string | null;
+  /** the reported hero's Hero builder picks that are on */
+  looks: number;
+  /** where Restart & play is; force: Dota did not close when asked */
+  step: 'closing' | 'force' | 'building' | 'starting' | null;
 }
+
+/** A Restart & play build done: how long it took, and why it failed if it did. */
+export interface MatchBuilt { heroId: string; heroName: string; ms: number; error: string | null }
 
 export interface MatchApi {
   state: () => Promise<MatchState>;
   /** on writes the file Dota reads at its start and opens the listener; off takes both away */
   setEnabled: (on: boolean) => Promise<Reply<Partial<MatchState>>>;
+  /** close Dota (end it with force), build the reported hero's looks, start Dota again */
+  restart: (force?: boolean) => Promise<Reply<Partial<MatchState>>>;
   onChanged: (cb: (s: MatchState) => void) => void;
+  onBuilt: (cb: (b: MatchBuilt) => void) => void;
 }
 
 export interface AppApi {

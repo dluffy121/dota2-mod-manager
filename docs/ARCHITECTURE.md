@@ -45,14 +45,14 @@ else, and the window e2e fails on any refusal in the app's log.
 | `arcana/` | 12 | Arcanas, personas and their bases, gems and the rank look. |
 | `catalog/` | 18 | The mod catalog and everything fetched over the network: mirrors, the remote config, pictures, counters, links, a sound mod heard before it goes in. |
 | `formats/` | 23 | File formats the game and the tools speak: KeyValues, VPK, compiled resources, textures, sounds, images, archives. |
-| `game/` | 20 | Dota on this machine: finding it, its language folders, gameinfo and signatures, watching it run and patch. |
+| `game/` | 21 | Dota on this machine: finding it, its language folders, gameinfo and signatures, watching it run and patch, and the match it reports. |
 | `install/` | 24 | Putting mods into the game and keeping the record of them: the installer, the library, imports and removal. |
 | `item_builder/` | 33 | The item builder: what a pick writes, its effects, styles, sets, sounds and the look on everybody. |
 | `looks/` | 43 | Looks beyond items: the menu, the map, the HUD, cursors, recolours, effect edits. |
 | `models/` | 34 | Models, particles and the 3D preview. |
-| `owner/` | 34 | The state the window talks to: one owner of settings, the library and the services, and its channels. |
+| `owner/` | 38 | The state the window talks to: one owner of settings, the library and the services, and its channels. |
 | `presets/` | 9 | Presets: links, .d2mm files, the plan, ready-made sets, the ones the community publishes. |
-| `schema/` | 15 | The item table (items_game): reading, merging, building and deploying it, and undoing a build. |
+| `schema/` | 16 | The item table (items_game): reading, merging, building and deploying it, undoing a build, and what match mode holds back. |
 | `tools/` | 9 | Valve's tools and the programs the app runs: the resource compiler, Wine, Workshop Tools, the creator. |
 | `util/` | 4 | Small helpers shared by everything: JavaScript-compatible behaviour, memoising, bundled data. |
 
@@ -291,6 +291,36 @@ URL-encoded (`crates/mm-core/src/catalog/deep_links.rs` parseModLink). It instal
 catalog on the mod's category with the mod's window on top, on the look the link names. A link
 that started the app waits in `renderer/views/catalog.ts` until the catalog has loaded, and a mod
 behind the adult question stays behind it.
+
+## Match mode
+
+The item builder's looks are written over each hero's stock item paths, so every player on a
+dressed hero shows the player's look instead of the cosmetics they chose. Match mode builds only
+the looks of the hero the player is in a match with, and none outside a match.
+
+**The hero comes from Dota.** `crates/mm-core/src/game/gsi.rs` writes one file into
+`game/dota/cfg/gamestate_integration/` that makes Dota post its match state (Game State Integration)
+to a listener on 127.0.0.1. It asks for the map and the hero, never the player, and a post without
+the file's token is ignored. Dota posts only when started with `-gamestateintegration`; Play adds
+it for that start when Steam's launch options lack it, with the saved options in the same link.
+
+**The library is not touched.** `crates/mm-core/src/schema/match_hold.rs` takes the held picks off in
+the copy of the records a build works from, and only there: the ticks, the looks and the presets
+see every pick as it was, and turning match mode off builds them all again. A look that dresses no
+hero (a courier, wards, the HUD) is never held, and a held pick's build is kept for the hero's next
+match.
+
+**A pick needs a restart.** Dota reads its paks only when it starts and holds them open while it
+runs, so `crates/mm-core/src/owner/owner_match.rs` does Restart & play on a thread of its own: Dota is
+asked to close (and ended, if the player says so, when it does not), the hero's looks are built,
+and Dota is started through Play's own path; the player reconnects. Restart & play's own close is
+the only one that keeps the hero for the reconnect. Every other close, a quit in the game or a
+crash, builds no hero's looks again, since the app cannot tell the two apart and nobody should be
+left in the player's looks. The pill in the status bar is
+`renderer/shell/MatchPill.tsx`, and the Hero builder's pause marks, on the heroes whose looks are
+held, read `renderer/shell/match-state.ts`.
+
+Imported paks and arcana recolours are their own paks and are not held yet.
 
 ## The catalog is somebody else's
 

@@ -503,6 +503,19 @@ button.match-status { cursor: pointer; -webkit-app-region: no-drag; --drag: 0; }
 button.match-status:hover { background: var(--surface-hover); }
 button.match-status:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .match-hero { height: 22px; width: auto; border-radius: 4px; flex-shrink: 0; }
+.match-done { font-size: 16px; color: var(--success); flex-shrink: 0; }
+/* Restart & play, and Force close when Dota would not close: the pill's one thing to press */
+.match-action {
+  display: inline-flex; align-items: center; gap: var(--space-1); height: 100%;
+  padding: 0 var(--space-4); box-sizing: border-box; border: none; background: none;
+  font: inherit; font-size: var(--text-sm); font-weight: 700; white-space: nowrap;
+  color: var(--primary); cursor: pointer; -webkit-app-region: no-drag; --drag: 0;
+}
+.match-action .ms { font-size: 17px; }
+.match-action.force { color: var(--warning); }
+.match-action:hover { background: var(--surface-hover); }
+.match-action:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.match-action[disabled] { opacity: 0.5; cursor: default; }
 
 /* safe mode: off isn't a failure state like "mods: off" is, so it gets amber, not red */
 .safe-switch-icon { font-size: 15px; color: var(--text-faint); }

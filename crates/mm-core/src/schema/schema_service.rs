@@ -105,8 +105,13 @@ impl Ctx<'_> {
     fn mods_off(&self) -> bool {
         self.inst.master_is_off().unwrap_or(false)
     }
+    /// The library as a build sees it: the picks match mode holds back taken off in this copy
+    /// only (schema/match_hold.rs).
+    fn records(&self) -> Vec<Value> {
+        crate::match_hold::as_built(self.lib.list(), self.settings)
+    }
     fn picks_on(&self) -> usize {
-        self.lib.list().iter().filter(|r| r.get("enabled") != Some(&Value::Bool(false)) && is_item_pick(r)).count()
+        self.records().iter().filter(|r| r.get("enabled") != Some(&Value::Bool(false)) && is_item_pick(r)).count()
     }
     /// The picks, and a pedestal chosen counts as one: it is built into the same pak.
     fn looks_on(&self) -> usize {
@@ -157,7 +162,7 @@ impl Inputs {
             stock_portraits: ctx.on("heroPortraitsStock"),
             excluded,
             picks: ctx.picks_on(),
-            records: ctx.lib.list().to_vec(),
+            records: ctx.records(),
             pedestals: PedestalAsk::of(ctx.settings),
         }
     }
@@ -785,6 +790,38 @@ mod tests {
         let pak = table_written(&s.game.0).expect("the table was written");
         assert!(has(&pak, "\"Renamed\""));
         assert_eq!(ctx.settings.get("schemaPending"), Some(&json!(false)));
+    }
+
+    #[test]
+    fn match_mode_builds_only_the_played_heros_picks_and_leaves_the_library_as_it_is() {
+        use crate::schema_service::{Ctx, Inputs};
+        let mut s = set_up("match", &large(10));
+        for slot in ["item:luna:head", "item:axe:head", "item::courier"] {
+            let pick = json!({ "id": slot, "name": slot, "categoryId": "cosmetic", "slot": slot, "itemId": "1", "enabled": true, "files": [] });
+            s.lib.push_record(pick, None).unwrap();
+        }
+        let (mut log, mut deployed) = (|_: String| {}, |_: std::collections::HashSet<String>| {});
+        let ctx = Ctx {
+            inst: &s.inst,
+            lib: &mut s.lib,
+            settings: &mut s.settings,
+            bases: None,
+            log: &mut log,
+            on_deployed: &mut deployed,
+        };
+        assert_eq!(ctx.picks_on(), 3, "match mode off: every pick");
+        ctx.settings.set("matchMode", json!(true)).unwrap();
+        assert_eq!(ctx.picks_on(), 1, "outside a match: only what dresses no hero");
+        ctx.settings.set("matchHero", json!("luna")).unwrap();
+        assert_eq!(ctx.picks_on(), 2);
+        let held: Vec<Value> = Inputs::of(&ctx)
+            .records
+            .iter()
+            .filter(|r| r.get("heldForMatch") == Some(&json!(true)))
+            .map(|r| r["slot"].clone())
+            .collect();
+        assert_eq!(held, vec![json!("item:axe:head")]);
+        assert!(ctx.lib.list().iter().all(|r| r.get("enabled") != Some(&json!(false))), "the library keeps them on");
     }
 
     #[test]

@@ -188,7 +188,7 @@ fn is_maximized(o: &Owner) -> bool {
 
 /// Dota started through Steam: the item table that is still building goes in first, and what a
 /// Dota update broke is put right before the game reads it.
-fn launch(o: &Owner) -> Value {
+pub(crate) fn launch(o: &Owner) -> Value {
     o.settled();
     o.heal();
     // a close seconds from now is a crash worth naming

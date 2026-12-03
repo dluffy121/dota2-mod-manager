@@ -25,6 +25,7 @@ import { afterPick, catalogActions, heroSets, itemCosmeticSlots } from './item-b
 import { confirmDialog } from '../ui/dialog.ts';
 import { toast } from '../ui/toast.ts';
 import { catalogOnShow } from '../core/router.ts';
+import { heldSlot, matchNow, onMatch } from '../shell/match-state.ts';
 
 const HUB = COSMETIC_PREFIX + 'items';
 
@@ -104,6 +105,7 @@ function hubModel(): ScreenModel {
       hero,
       icon: heroPortraits.get(hero) || null,
       installed: slots.some((s) => pickedIn(s.slot)),
+      held: slots.some((s) => pickedIn(s.slot) && heldSlot(s.slot, matchNow())),
       meta: heroCardMeta(slots, heroSets(hero), pickedIn),
     })),
   })).filter((g) => g.heroes.length);
@@ -174,3 +176,13 @@ export async function refreshItemHub(): Promise<void> {
   if (!catalogOnShow() || state.activeCategory !== HUB || !state.cosmeticSlots) return;
   drawHub();
 }
+
+// the paused ticks follow match mode: drawn again when it goes on or off or another hero's looks
+// go into the game, not on every state Dota reports
+let heldKey = '';
+onMatch((s) => {
+  const key = `${s.on}|${s.applied ?? ''}`;
+  if (key === heldKey) return;
+  heldKey = key;
+  void refreshItemHub();
+});

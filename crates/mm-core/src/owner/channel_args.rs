@@ -526,6 +526,7 @@ pub fn channel_args() -> &'static HashMap<&'static str, Vec<Check>> {
             ("mods:unpackToFolder", vec![ID()]),
             ("mods:setMaster", vec![bool_()]),
             ("match:setEnabled", vec![bool_()]),
+            ("match:restart", vec![optional(bool_())]),
             ("mods:setEnabled", vec![ID(), bool_()]),
             ("mods:setEnabledMany", vec![IDS(), bool_()]),
             ("mods:remove", vec![ID()]),

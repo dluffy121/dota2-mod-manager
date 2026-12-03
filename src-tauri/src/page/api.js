@@ -247,7 +247,9 @@
     match: {
       state: () => mm.invoke('match:state'),
       setEnabled: (on) => mm.invoke('match:setEnabled', on),
+      restart: (force) => mm.invoke('match:restart', force),
       onChanged: (cb) => mm.on('match:changed', cb),
+      onBuilt: (cb) => mm.on('match:built', cb),
     },
     packs: {
       combine: (name, modIds) => mm.invoke('packs:combine', { name, modIds }),
