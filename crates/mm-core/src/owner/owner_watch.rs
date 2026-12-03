@@ -42,6 +42,10 @@ pub fn turn(o: &Owner, open: bool) -> u64 {
         if channel == "game:quickExit" && o.telemetry_on.load(std::sync::atomic::Ordering::SeqCst) {
             o.telemetry.count("crash:dota");
         }
+        // what Dota said of a match ends with it (owner_match.rs)
+        if channel == "game:running" {
+            crate::owner_match::on_running(o, value == Value::Bool(true));
+        }
         o.shell.event(channel, vec![value]);
     }
     wait

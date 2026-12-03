@@ -205,6 +205,37 @@ interface UpdateApi {
   onUpdate: (cb: (evt: UpdateEvent) => void) => void;
 }
 
+/** Match mode (crates/mm-core/src/owner/owner_match.rs): what Dota reports of the player's own
+ * match through Game State Integration (crates/mm-core/src/game/gsi.rs), as Dota wrote it. */
+export interface MatchState {
+  on: boolean;
+  /** the listener is open and Dota can post to it */
+  listening: boolean;
+  /** why the listener could not open: the port is taken */
+  error: string | null;
+  /** Steam starts Dota with -gamestateintegration; null when Steam's settings could not be read */
+  flag: boolean | null;
+  /** the file went in while Dota was open: Dota reads it at its next start */
+  restart: boolean;
+  /** Dota has posted since it started */
+  heard: boolean;
+  /** `map.game_state`, DOTA_GAMERULES_STATE_HERO_SELECTION; null outside a match */
+  phase: string | null;
+  matchId: string | null;
+  /** npc_dota_hero_luna, as Dota names the hero */
+  hero: string | null;
+  /** luna: what the builder's slots and the portraits go by */
+  heroId: string | null;
+  heroName: string | null;
+}
+
+export interface MatchApi {
+  state: () => Promise<MatchState>;
+  /** on writes the file Dota reads at its start and opens the listener; off takes both away */
+  setEnabled: (on: boolean) => Promise<Reply<Partial<MatchState>>>;
+  onChanged: (cb: (s: MatchState) => void) => void;
+}
+
 export interface AppApi {
   win: WinApi;
   settings: SettingsApi;
@@ -217,6 +248,7 @@ export interface AppApi {
     /** Dota closed seconds after Play, with the enabled mods installed since it last ran normally (crates/mm-core/src/game/game_watch.rs) */
     onQuickExit: (cb: (exit: { seconds: number; suspects: { id: string; name: string }[] }) => void) => void;
   };
+  match: MatchApi;
   account: { signIn: () => Promise<Reply<{ account: NonNullable<StoredSettings['account']> }>>; signOut: () => Promise<Reply> };
   /** likes on mods and follows of authors, kept by the catalog's account service (crates/mm-core/src/catalog/social.rs) */
   social: {

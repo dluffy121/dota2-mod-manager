@@ -685,6 +685,25 @@ const EN = {
   "Скопировать текст для автора и открыть Discord каталога": "Copy a note for the author and open the catalog's Discord",
   "Текст для автора скопирован: вставь его в Discord каталога": "Note for the author copied: paste it in the catalog's Discord",
   "Часть модов профиля уже в общем паке: убери их в «Моих модах»": "Some of the profile's mods are in the shared pack now: remove them in My mods",
-  "Всё уже включено": "All of it is on already"
+  "Всё уже включено": "All of it is on already",
+  "Матч-режим": "Match mode",
+  "Матч-режим: моды Конструктора героев только на твоём герое в матче. Пока он только слушает, что Dota сообщает о матче.": "Match mode: Hero builder mods only on your own hero in a match. For now it only listens to what Dota reports about the match.",
+  "Порт занят": "Port taken",
+  "Нужен -gamestateintegration": "-gamestateintegration needed",
+  "Dota сообщает о матче, только если её запускают с параметром -gamestateintegration. «Играть» здесь добавляет его сам, а Steam спросит, можно ли. Чтобы он был и при запуске из Steam, нажми и допиши его в параметры запуска Dota 2.": "Dota only reports the match when it starts with -gamestateintegration. Play here adds it by itself, and Steam asks to confirm. To have it when Dota starts from Steam too, click and add it to Dota 2's launch options.",
+  "Перезапусти Dota": "Restart Dota",
+  "Файл для Dota на месте, но она прочитает его только при следующем запуске.": "The file for Dota is in place, but Dota reads it only the next time it starts.",
+  "Ждёт Dota": "Waiting for Dota",
+  "Dota сообщит о матче, когда запустится.": "Dota will report the match once it starts.",
+  "Dota сообщила: {0}, {1}. Моды матч-режим пока не трогает.": "Dota reports: {0}, {1}. Match mode does not change any mods yet.",
+  "Dota на связи. Герой появится здесь, когда ты его выберешь.": "Dota is connected. Your hero shows up here once you pick one.",
+  "Подготовка лобби": "Lobby setup",
+  "Выбор героев": "Hero selection",
+  "Стратегия": "Strategy time",
+  "Показ команд": "Team showcase",
+  "До горна": "Before the horn",
+  "Идёт игра": "In game",
+  "Игра окончена": "Game over",
+  "Отключение": "Disconnected"
 };
 window.EN_MORE = EN;

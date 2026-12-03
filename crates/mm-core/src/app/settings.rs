@@ -42,6 +42,8 @@ pub fn defaults() -> Map<String, Value> {
         "heroPortraitsStock": false,
         "everyoneExcluded": [],
         "everyoneLeftOut": [],
+        "matchMode": false,
+        "matchModeToken": null,
         "schemaPending": false,
         "toolsPromptSeen": false,
         "showAdult": null,

@@ -80,6 +80,12 @@ pub fn remove_everything(
             }
             Err(e) => errors.push(format!("notice: {e}")),
         }
+        // match mode's file sends Dota's match to this app's port, which nothing answers once it is gone
+        if let Some(game) = inst.game.as_deref() {
+            if let Err(e) = crate::gsi::remove_cfg(game) {
+                errors.push(format!("match mode: {e}"));
+            }
+        }
     }
     (errors, removed)
 }

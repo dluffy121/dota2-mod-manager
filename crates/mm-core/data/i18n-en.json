@@ -388,5 +388,8 @@
 ["Звука нет ни в моде, ни в папке игры", "The sound is in neither the mod nor the game folder"],
 ["Мода «{0}» нет в каталоге", "The catalog has no mod called “{0}”"],
 ["Профиль не применён: возвращать нечего", "The profile is not on: there is nothing to put back"],
-["Звук слишком большой, чтобы его послушать здесь", "The sound is too big to hear here"]
+["Звук слишком большой, чтобы его послушать здесь", "The sound is too big to hear here"],
+["Сначала укажи путь к Dota 2 в настройках", "Set the Dota 2 path in Settings first"],
+["Не удалось записать файл для Dota: {0}", "Could not write the file for Dota: {0}"],
+["Порт {0} занят другой программой: Dota не сможет сообщить о матче", "Port {0} is taken by another program: Dota cannot report the match"]
 ]

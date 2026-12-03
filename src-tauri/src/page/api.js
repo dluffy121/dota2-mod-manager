@@ -243,6 +243,12 @@
       // Dota closed seconds after Play (crates/mm-core/src/game/game_watch.rs)
       onQuickExit: (cb) => mm.on('game:quickExit', cb),
     },
+    // match mode: what Dota reports of the player's own match (crates/mm-core/src/owner/owner_match.rs)
+    match: {
+      state: () => mm.invoke('match:state'),
+      setEnabled: (on) => mm.invoke('match:setEnabled', on),
+      onChanged: (cb) => mm.on('match:changed', cb),
+    },
     packs: {
       combine: (name, modIds) => mm.invoke('packs:combine', { name, modIds }),
       addMembers: (packId, modIds) => mm.invoke('packs:addMembers', packId, modIds),

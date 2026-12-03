@@ -48,7 +48,7 @@ pub(crate) use game::{
     game_icons, game_repair, game_upkeep, hero_grid, minify, patch_watch, steam_appstate, terrain_age, update_impact,
     video_settings,
 };
-pub use game::{game_watch, gamelang, hero_names, patcher, patcher_gameinfo, patcher_signatures, steam};
+pub use game::{game_watch, gamelang, gsi, hero_names, patcher, patcher_gameinfo, patcher_signatures, steam};
 pub(crate) use install::{
     adopt, atomic_file, generated_pak, import, installer_downloads, installer_files, installer_folder, installer_slots,
     installer_write, library, mod_id, mod_parts, mod_update, mods_listing, overlays, remove_everything, slot_zones,
@@ -81,7 +81,8 @@ pub(crate) use models::{
 };
 pub use models::{model_hitboxes, model_particles};
 pub use owner::{
-    calls, channel_args, owner_links, owner_presence, owner_start, owner_uninstall, owner_update, owner_watch,
+    calls, channel_args, owner_links, owner_match, owner_presence, owner_start, owner_uninstall, owner_update,
+    owner_watch,
 };
 pub(crate) use owner::{
     large_answer, owner_app, owner_bases, owner_compiler, owner_creator, owner_foreign, owner_game, owner_library,

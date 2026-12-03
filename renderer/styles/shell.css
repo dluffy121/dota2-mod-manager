@@ -486,6 +486,24 @@ html[data-platform="macos"] .tb-controls { display: none; }
 .mods-switch.on .mods-switch-thumb { transform: translateX(14px); }
 .mods-switch[disabled] { opacity: 0.5; cursor: default; }
 
+/* match mode (shell/MatchPill.tsx): off is a choice, not a fault like "mods: off", so its track is
+   grey rather than red; beside the switch, what Dota reports, in the pill's other half */
+.match-switch .mods-switch-track { background: var(--border-strong); }
+.match-switch.on .mods-switch-track { background: var(--success); }
+.match-status {
+  display: inline-flex; align-items: center; gap: var(--space-2); height: 100%;
+  padding: 0 var(--space-4); max-width: 280px; box-sizing: border-box;
+  font: inherit; font-size: var(--text-sm); font-weight: 600; white-space: nowrap;
+  color: var(--text-muted); background: none; border: none;
+}
+.match-status .match-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.match-status.live { color: var(--text); }
+.match-status.warn { color: var(--warning); }
+button.match-status { cursor: pointer; -webkit-app-region: no-drag; --drag: 0; }
+button.match-status:hover { background: var(--surface-hover); }
+button.match-status:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.match-hero { height: 22px; width: auto; border-radius: 4px; flex-shrink: 0; }
+
 /* safe mode: off isn't a failure state like "mods: off" is, so it gets amber, not red */
 .safe-switch-icon { font-size: 15px; color: var(--text-faint); }
 .safe-switch.on .safe-switch-icon { color: var(--success); }
