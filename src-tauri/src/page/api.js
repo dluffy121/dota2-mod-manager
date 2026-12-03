@@ -245,9 +245,12 @@
     },
     // match mode: what Dota reports of the player's own match (crates/mm-core/src/owner/owner_match.rs)
     match: {
-      state: () => mm.invoke('match:state'),
+      // check: read Steam's launch options even with match mode off (the dialog asks)
+      state: (check) => mm.invoke('match:state', check),
       setEnabled: (on) => mm.invoke('match:setEnabled', on),
       restart: (force) => mm.invoke('match:restart', force),
+      setAuto: (on) => mm.invoke('match:setAuto', on),
+      cancelAuto: () => mm.invoke('match:cancelAuto'),
       onChanged: (cb) => mm.on('match:changed', cb),
       onBuilt: (cb) => mm.on('match:built', cb),
     },

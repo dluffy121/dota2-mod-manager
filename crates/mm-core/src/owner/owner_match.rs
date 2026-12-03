@@ -7,6 +7,11 @@
 //! Restart & play closes Dota, builds the hero's looks and starts it again, and the player
 //! reconnects. When Dota closes any other way, the build goes back to no hero's looks.
 //!
+//! Auto close does that restart by itself a few seconds after the hero is detected in the draft,
+//! with a countdown the player can cancel. It stands down for a hero swapped with another player:
+//! a hero other than the first Dota named in a match is a swap, and Dota would come back wearing
+//! the wrong looks.
+//!
 //! Every change Dota reports goes to the app's log as Dota said it (the match id aside, gsi.rs
 //! log_line).
 
@@ -21,14 +26,18 @@ use crate::gsi::Report;
 use crate::i18n::t;
 use crate::owner::{arg, Owner, R};
 
-pub const CHANNELS: &[&str] = &["match:state", "match:setEnabled", "match:restart"];
+pub const CHANNELS: &[&str] =
+    &["match:state", "match:setEnabled", "match:restart", "match:setAuto", "match:cancelAuto"];
 
 pub fn handle(o: &Owner, channel: &str, args: &[Value]) -> Option<R> {
     CHANNELS.contains(&channel).then(|| {
         Ok(match channel {
             "match:setEnabled" => set_enabled(o, crate::js::truthy(&arg(args, 0))),
             "match:restart" => restart(o, crate::js::truthy(&arg(args, 0))),
-            _ => state(o),
+            "match:setAuto" => set_auto(o, crate::js::truthy(&arg(args, 0))),
+            "match:cancelAuto" => cancel_auto(o),
+            // with `true`, Steam's launch options are read even with match mode off: the dialog asks
+            _ => state(o, crate::js::truthy(&arg(args, 0))),
         })
     })
 }
@@ -38,6 +47,14 @@ const CLOSE_MS: u64 = 5000;
 /// After Dota is gone, before it is started again: Steam can still count a game it just saw end
 /// as running for a moment, and drop the start.
 const SETTLE_MS: u64 = 1500;
+/// After the hero is detected in the draft, before Auto close restarts the game.
+const AUTO_MS: u64 = if cfg!(test) { 1000 } else { 5000 };
+/// A Dota that has run this long without a report is called silent: the launch option is missing,
+/// or Dota was started before the file was there. Dota takes some seconds to reach its menu.
+const SILENT_MS: f64 = 60_000.0;
+/// The phases a hero is picked and changed in. Auto close never restarts past them, so switching
+/// it on in the middle of a game does not take the player out of it.
+const DRAFT: [&str; 2] = ["DOTA_GAMERULES_STATE_HERO_SELECTION", "DOTA_GAMERULES_STATE_STRATEGY_TIME"];
 
 /// What the owner keeps between Dota's posts.
 #[derive(Debug, Default)]
@@ -54,6 +71,17 @@ pub struct MatchWatch {
     step: Option<&'static str>,
     /// a build that waits for Dota to close: the pak is open in the game until then
     owed: bool,
+    /// the first hero Dota named in this match, by match id: a different one later is a swap
+    first: Option<(Option<String>, String)>,
+    swapped: bool,
+    /// Auto close's countdown: the hero, and when it fires (ms). `plan_gen` stands a thread of an
+    /// older countdown down
+    plan: Option<(String, f64)>,
+    plan_gen: u64,
+    /// the hero the player cancelled the countdown for, in this match
+    declined: Option<(Option<String>, String)>,
+    /// when Dota was first seen running (ms), for calling it silent
+    dota_since: Option<f64>,
 }
 
 /// A post taken in: true when it says something the last one did not. A post at all means Dota
@@ -67,10 +95,62 @@ fn take(w: &mut MatchWatch, r: Report) -> bool {
 
 /// Dota closed: what it said of the match is over, and the file is read at the next start anyway.
 fn closed(w: &mut MatchWatch) -> bool {
-    let changed = w.last.is_some() || w.restart;
+    let changed = w.last.is_some() || w.restart || w.plan.is_some();
     w.last = None;
     w.restart = false;
+    // a countdown for a game that is gone
+    w.plan = None;
+    w.plan_gen += 1;
     changed
+}
+
+/// The hero in a report against the first one Dota named in this match: a different one later in
+/// the same match is a swap, which Auto close must not restart for. Some((from, to)) the first time
+/// it is seen; a new match starts over.
+fn track_hero(w: &mut MatchWatch, r: &Report) -> Option<(String, String)> {
+    let hero = r.short_hero()?;
+    let first = w.first.as_ref().filter(|(id, _)| *id == r.match_id).map(|(_, h)| h.clone());
+    match first {
+        Some(first) if first != hero => {
+            if w.swapped {
+                return None;
+            }
+            w.swapped = true;
+            Some((first, hero.to_string()))
+        }
+        Some(_) => None,
+        None => {
+            w.first = Some((r.match_id.clone(), hero.to_string()));
+            w.swapped = false;
+            w.declined = None;
+            None
+        }
+    }
+}
+
+/// What decides whether Auto close restarts Dota.
+#[derive(Clone, Copy)]
+struct AutoFacts<'a> {
+    on: bool,
+    auto: bool,
+    step: Option<&'static str>,
+    phase: Option<&'a str>,
+    hero: Option<&'a str>,
+    swapped: bool,
+    declined: bool,
+    applied: Option<&'a str>,
+    looks: usize,
+}
+
+/// The hero Auto close restarts for: only in the draft, once the hero is named, never after a
+/// swap or a cancel, and only when there is something to put on or take off (what the pill's
+/// Restart & play button offers).
+fn auto_hero(f: &AutoFacts) -> Option<String> {
+    let hero = f.hero?;
+    let in_draft = f.phase.is_some_and(|p| DRAFT.contains(&p));
+    let worth = f.looks > 0 || f.applied.is_some();
+    (f.on && f.auto && f.step.is_none() && in_draft && !f.swapped && !f.declined && f.applied != Some(hero) && worth)
+        .then(|| hero.to_string())
 }
 
 /// The builder's picks that dress this hero and are on.
@@ -94,10 +174,14 @@ struct Seen {
     applied: Option<String>,
     /// the reported hero's looks that are on
     looks: usize,
+    /// Auto close is on (settings matchAutoClose)
+    auto: bool,
+    /// Dota is running
+    running: bool,
 }
 
 /// What the pill draws from.
-fn state_of(w: &MatchWatch, seen: &Seen) -> Value {
+fn state_of(w: &MatchWatch, seen: &Seen, now: f64) -> Value {
     let last = w.last.as_ref();
     let hero_id = last.and_then(Report::short_hero);
     json!({
@@ -116,6 +200,11 @@ fn state_of(w: &MatchWatch, seen: &Seen) -> Value {
         "appliedName": seen.applied.as_deref().map(crate::hero_names::display_name),
         "looks": seen.looks,
         "step": w.step,
+        "dotaRunning": seen.running,
+        "silent": seen.running && last.is_none() && w.dota_since.is_some_and(|since| now - since >= SILENT_MS),
+        "auto": seen.auto,
+        "swapped": w.swapped,
+        "countdownMs": w.plan.as_ref().map(|p| (p.1 - now).max(0.0) as u64),
     })
 }
 
@@ -141,14 +230,22 @@ fn launch_options(o: &Owner) -> (Option<String>, Option<bool>) {
     (options, flag)
 }
 
-/// The state, with Steam's launch options read off the lock.
-fn state(o: &Owner) -> Value {
+/// The state, with Steam's launch options read off the lock: with match mode on, or when `check`
+/// asks for them (the dialog open, the window back in focus).
+fn state(o: &Owner, check: bool) -> Value {
     let on = is_on(o);
-    let flag = if on { launch_options(o).1 } else { None };
-    let c = o.core();
+    let flag = if on || check { launch_options(o).1 } else { None };
+    let (running, now) = ((o.opts.dota_running)(), (o.opts.now)());
+    let mut c = o.core();
+    if !running {
+        c.match_watch.dota_since = None;
+    } else if c.match_watch.dota_since.is_none() {
+        c.match_watch.dota_since = Some(now);
+    }
     let looks = c.match_watch.last.as_ref().and_then(Report::short_hero).map_or(0, |h| looks_of(c.library.list(), h));
     let applied = c.settings.get("matchHero").and_then(Value::as_str).filter(|h| !h.is_empty()).map(String::from);
-    state_of(&c.match_watch, &Seen { on, flag, applied, looks })
+    let auto = c.settings.get("matchAutoClose").is_some_and(crate::js::truthy);
+    state_of(&c.match_watch, &Seen { on, flag, applied, looks, auto, running }, now)
 }
 
 /// What Play opens. With match mode on and the flag missing from Steam's launch options, Dota is
@@ -169,7 +266,7 @@ pub fn launch_url(o: &Owner) -> String {
 }
 
 fn tell(o: &Owner) -> Value {
-    let s = state(o);
+    let s = state(o, false);
     o.shell.event("match:changed", vec![s.clone()]);
     s
 }
@@ -242,7 +339,7 @@ fn put_file(o: &Owner) -> Result<(), String> {
 
 fn set_enabled(o: &Owner, on: bool) -> Value {
     if o.core().match_watch.step.is_some() {
-        return answer(Ok(state(o)));
+        return answer(Ok(state(o, false)));
     }
     if on {
         if let Err(e) = put_file(o) {
@@ -264,6 +361,9 @@ fn set_enabled(o: &Owner, on: bool) -> Value {
         let mut c = o.core();
         c.match_watch.error = None;
         closed(&mut c.match_watch);
+        c.match_watch.first = None;
+        c.match_watch.swapped = false;
+        c.match_watch.declined = None;
     }
     rebuild(o);
     answer(Ok(tell(o)))
@@ -280,7 +380,7 @@ fn restart(o: &Owner, force: bool) -> Value {
         let c = o.core();
         if c.match_watch.step.is_some_and(|s| s != "force") {
             drop(c);
-            return answer(Ok(state(o)));
+            return answer(Ok(state(o, false)));
         }
         c.match_watch.last.as_ref().and_then(Report::short_hero).map(String::from)
     };
@@ -289,7 +389,13 @@ fn restart(o: &Owner, force: bool) -> Value {
     };
     set_applied(o, Some(&hero));
     o.diag(&format!("match: restart and play as {hero}{}", if force { ", Dota ended" } else { "" }));
-    o.core().match_watch.step = Some("closing");
+    {
+        let mut c = o.core();
+        c.match_watch.step = Some("closing");
+        // Auto close's countdown, if one was running, is this restart
+        c.match_watch.plan = None;
+        c.match_watch.plan_gen += 1;
+    }
     let me = o.me.clone();
     std::thread::spawn(move || {
         if let Some(o) = me.upgrade() {
@@ -342,6 +448,119 @@ fn sequence(o: &Owner, hero: &str, force: bool) {
     set_step(o, Some("starting"));
     crate::owner_app::launch(o);
     set_step(o, None);
+}
+
+/// Whom Auto close would restart for now, from the state as it is.
+fn auto_want(o: &Owner) -> Option<String> {
+    let c = o.core();
+    let w = &c.match_watch;
+    let last = w.last.as_ref();
+    let hero = last.and_then(Report::short_hero);
+    let applied = c.settings.get("matchHero").and_then(Value::as_str).filter(|h| !h.is_empty());
+    let declined = match (&w.declined, last) {
+        (Some((id, h)), Some(l)) => *id == l.match_id && Some(h.as_str()) == hero,
+        _ => false,
+    };
+    auto_hero(&AutoFacts {
+        on: c.settings.get("matchMode").is_some_and(crate::js::truthy),
+        auto: c.settings.get("matchAutoClose").is_some_and(crate::js::truthy),
+        step: w.step,
+        phase: last.and_then(|l| l.phase.as_deref()),
+        hero,
+        swapped: w.swapped,
+        declined,
+        applied,
+        looks: hero.map_or(0, |h| looks_of(c.library.list(), h)),
+    })
+}
+
+/// Start the countdown, stand it down, or leave it, as the state now says. The caller tells the
+/// window.
+fn consider_auto(o: &Owner) {
+    let want = auto_want(o);
+    let planned = o.core().match_watch.plan.as_ref().map(|p| p.0.clone());
+    match (want, planned) {
+        (Some(h), Some(p)) if h == p => {}
+        (Some(h), _) => schedule(o, h),
+        (None, Some(_)) => {
+            unplan(o);
+            o.diag("match: auto close stood down");
+        }
+        (None, None) => {}
+    }
+}
+
+fn unplan(o: &Owner) -> bool {
+    let mut c = o.core();
+    let had = c.match_watch.plan.take().is_some();
+    c.match_watch.plan_gen += 1;
+    had
+}
+
+/// The countdown: a thread that waits and then looks again, since the phase, the hero or a swap can
+/// change while it runs.
+fn schedule(o: &Owner, hero: String) {
+    let gen = {
+        let mut c = o.core();
+        let w = &mut c.match_watch;
+        w.plan_gen += 1;
+        w.plan = Some((hero.clone(), (o.opts.now)() + AUTO_MS as f64));
+        w.plan_gen
+    };
+    o.diag(&format!("match: auto close restarts Dota for {hero} in {} s", AUTO_MS / 1000));
+    let me = o.me.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(AUTO_MS));
+        if let Some(o) = me.upgrade() {
+            fire(&o, gen);
+        }
+    });
+}
+
+fn fire(o: &Owner, gen: u64) {
+    {
+        let mut c = o.core();
+        if c.match_watch.plan_gen != gen {
+            return;
+        }
+        c.match_watch.plan = None;
+    }
+    match auto_want(o) {
+        Some(hero) => {
+            o.diag(&format!("match: auto close restarts Dota for {hero}"));
+            restart(o, false);
+        }
+        None => {
+            o.diag("match: auto close stood down");
+            tell(o);
+        }
+    }
+}
+
+fn set_auto(o: &Owner, on: bool) -> Value {
+    let _ = o.core().settings.set("matchAutoClose", json!(on));
+    o.diag(&format!("match: auto close {}", if on { "on" } else { "off" }));
+    if on {
+        consider_auto(o);
+    } else {
+        unplan(o);
+    }
+    answer(Ok(tell(o)))
+}
+
+/// The player cancels the countdown: no restart for this hero in this match.
+fn cancel_auto(o: &Owner) -> Value {
+    {
+        let mut c = o.core();
+        let w = &mut c.match_watch;
+        if let Some((hero, _)) = w.plan.take() {
+            w.plan_gen += 1;
+            w.declined = Some((w.last.as_ref().and_then(|l| l.match_id.clone()), hero));
+            drop(c);
+            o.diag("match: auto close cancelled by the player");
+        }
+    }
+    answer(Ok(tell(o)))
 }
 
 /// The listener, unless one runs. A listener stopped a moment ago lets go of the port within a
@@ -421,9 +640,17 @@ fn run(me: &Weak<Owner>, listener: &TcpListener, stop: &AtomicBool, token: &str)
 
 fn took(o: &Owner, r: Report) {
     let line = r.log_line();
-    let changed = take(&mut o.core().match_watch, r);
+    let (changed, swap) = {
+        let mut c = o.core();
+        let swap = track_hero(&mut c.match_watch, &r);
+        (take(&mut c.match_watch, r), swap)
+    };
     if changed {
         o.diag(&line);
+        if let Some((from, to)) = swap {
+            o.diag(&format!("match: the hero changed from {from} to {to}, auto close is off for this match"));
+        }
+        consider_auto(o);
         tell(o);
     }
 }
@@ -434,6 +661,20 @@ fn took(o: &Owner, r: Report) {
 /// crash the pill offers Restart & play again.
 pub fn on_running(o: &Owner, open: bool) {
     if open {
+        o.core().match_watch.dota_since = Some((o.opts.now)());
+        if is_on(o) {
+            tell(o);
+            // a minute without a report from a running Dota is called silent: told when it is
+            let me = o.me.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(SILENT_MS as u64 + 500));
+                if let Some(o) = me.upgrade() {
+                    if is_on(&o) {
+                        tell(&o);
+                    }
+                }
+            });
+        }
         return;
     }
     let (step, owed, told) = {
@@ -491,173 +732,5 @@ pub fn start(o: &Arc<Owner>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::owner::{Options, Shell};
-    use std::sync::Mutex;
-
-    fn report(phase: &str, hero: Option<&str>) -> Report {
-        Report { phase: Some(phase.into()), hero: hero.map(String::from), ..Default::default() }
-    }
-
-    fn seen(on: bool) -> Seen {
-        Seen { on, flag: Some(true), applied: None, looks: 0 }
-    }
-
-    #[test]
-    fn only_a_change_is_told_and_a_post_settles_the_restart() {
-        let mut w = MatchWatch { restart: true, ..Default::default() };
-        assert!(take(&mut w, report("DOTA_GAMERULES_STATE_HERO_SELECTION", None)));
-        assert!(!w.restart, "Dota posting means it read the file");
-        assert!(!take(&mut w, report("DOTA_GAMERULES_STATE_HERO_SELECTION", None)), "a heartbeat");
-        assert!(take(&mut w, report("DOTA_GAMERULES_STATE_HERO_SELECTION", Some("npc_dota_hero_luna"))));
-        assert!(closed(&mut w));
-        assert!(!closed(&mut w), "closed twice is told once");
-        assert!(w.last.is_none());
-    }
-
-    #[test]
-    fn the_pill_gets_the_hero_by_the_builders_id_and_by_name() {
-        let mut w = MatchWatch::default();
-        take(&mut w, report("DOTA_GAMERULES_STATE_STRATEGY_TIME", Some("npc_dota_hero_zuus")));
-        let s = state_of(&w, &Seen { applied: Some("zuus".into()), looks: 3, ..seen(true) });
-        assert_eq!(s["heard"], json!(true));
-        assert_eq!(s["phase"], json!("DOTA_GAMERULES_STATE_STRATEGY_TIME"));
-        assert_eq!(s["hero"], json!("npc_dota_hero_zuus"));
-        assert_eq!(s["heroId"], json!("zuus"));
-        assert_eq!(s["heroName"], json!("Zeus"));
-        assert_eq!(
-            (s["applied"].clone(), s["appliedName"].clone(), s["looks"].clone()),
-            (json!("zuus"), json!("Zeus"), json!(3))
-        );
-        assert_eq!(s["listening"], json!(false), "no listener runs in this test");
-    }
-
-    #[test]
-    fn nothing_heard_is_a_state_of_its_own() {
-        let w = MatchWatch { error: Some("busy".into()), ..Default::default() };
-        let s = state_of(&w, &Seen { flag: Some(false), ..seen(true) });
-        assert_eq!(
-            (s["heard"].clone(), s["heroId"].clone(), s["flag"].clone()),
-            (json!(false), Value::Null, json!(false))
-        );
-        assert_eq!(s["error"], json!("busy"));
-    }
-
-    #[test]
-    fn a_heros_looks_are_its_own_and_shared_picks_that_are_on() {
-        let recs = vec![
-            json!({ "categoryId": "cosmetic", "slot": "item:luna:head", "itemId": "1" }),
-            json!({ "categoryId": "cosmetic", "slot": "item:luna+axe:weapon", "itemId": "2" }),
-            json!({ "categoryId": "cosmetic", "slot": "item:luna:back", "itemId": "3", "enabled": false }),
-            json!({ "categoryId": "cosmetic", "slot": "item:axe:head", "itemId": "4" }),
-            json!({ "categoryId": "imported", "name": "DR_Arc" }),
-        ];
-        assert_eq!(looks_of(&recs, "luna"), 2);
-        assert_eq!(looks_of(&recs, "axe"), 2);
-        assert_eq!(looks_of(&recs, "zuus"), 0);
-    }
-
-    #[derive(Default)]
-    struct Told {
-        events: Mutex<Vec<(String, Value)>>,
-        opened: Mutex<Vec<String>>,
-    }
-    impl Shell for Told {
-        fn event(&self, channel: &str, args: Vec<Value>) {
-            self.events.lock().unwrap().push((channel.to_string(), args.into_iter().next().unwrap_or(Value::Null)));
-        }
-        fn request(&self, method: &str, args: Vec<Value>) -> Result<Value, String> {
-            if method == "shell.openExternal" {
-                self.opened.lock().unwrap().push(args.first().map(crate::js::string).unwrap_or_default());
-            }
-            Ok(Value::Null)
-        }
-    }
-
-    fn now() -> f64 {
-        crate::net_fetch::now_ms()
-    }
-
-    fn owner(settings: Value) -> (Arc<Owner>, Arc<Told>, std::path::PathBuf) {
-        let ud = std::env::temp_dir().join(format!("mm-owner-match-{}", uuid::Uuid::new_v4().simple()));
-        std::fs::create_dir_all(&ud).unwrap();
-        std::fs::write(ud.join("settings.json"), settings.to_string()).unwrap();
-        let told = Arc::new(Told::default());
-        let o = Owner::start(
-            Options {
-                user_data: ud.clone(),
-                app_version: "9.9.9".into(),
-                app_root: ud.clone(),
-                downloads: ud.clone(),
-                uninstall: false,
-                system_languages: None,
-                find_game: Box::new(|| None),
-                dota_running: Box::new(|| false),
-                now,
-            },
-            told.clone(),
-        );
-        (o, told, ud)
-    }
-
-    #[test]
-    fn restart_and_play_keeps_the_hero_builds_and_starts_the_game() {
-        let (o, told, ud) = owner(json!({ "matchMode": true }));
-        assert!(restart(&o, false).get("error").is_some(), "no hero reported yet");
-        took(&o, report("DOTA_GAMERULES_STATE_STRATEGY_TIME", Some("npc_dota_hero_luna")));
-        assert_eq!(restart(&o, false)["ok"], json!(true));
-        // done once the window has been told the sequence ended, which comes after the step is cleared
-        let ended = || {
-            let events = told.events.lock().unwrap();
-            let last = events.iter().rev().find(|(c, _)| c == "match:changed").map(|(_, v)| v["step"].clone());
-            !told.opened.lock().unwrap().is_empty() && last == Some(Value::Null)
-        };
-        let until = std::time::Instant::now() + Duration::from_secs(20);
-        while !ended() && std::time::Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        assert_eq!(applied(&o).as_deref(), Some("luna"));
-        assert!(o.core().match_watch.step.is_none(), "the sequence ran to its end");
-        let opened = told.opened.lock().unwrap().clone();
-        assert_eq!(opened.len(), 1);
-        assert!(opened[0].starts_with("steam://"), "{opened:?}");
-        let events = told.events.lock().unwrap().clone();
-        let built = events.iter().find(|(c, _)| c == "match:built").expect("the build is told");
-        assert_eq!((built.1["heroId"].clone(), built.1["heroName"].clone()), (json!("luna"), json!("Luna")));
-        let steps: Vec<Value> =
-            events.iter().filter(|(c, _)| c == "match:changed").map(|(_, v)| v["step"].clone()).collect();
-        assert!(steps.contains(&json!("building")) && steps.contains(&json!("starting")), "{steps:?}");
-        assert_eq!(steps.last(), Some(&Value::Null));
-        drop(o);
-        let _ = std::fs::remove_dir_all(ud);
-    }
-
-    #[test]
-    fn every_close_of_dota_lets_the_hero_go_but_restart_and_plays_own() {
-        let (o, _told, ud) = owner(json!({ "matchMode": true, "matchHero": "luna" }));
-        // Restart & play closing Dota itself: the hero stays for the reconnect
-        for step in ["closing", "building", "starting"] {
-            took(&o, report("DOTA_GAMERULES_STATE_STRATEGY_TIME", Some("npc_dota_hero_luna")));
-            o.core().match_watch.step = Some(step);
-            on_running(&o, false);
-            assert_eq!(applied(&o).as_deref(), Some("luna"), "{step}");
-        }
-        // the player closing Dota while the pill offers Force close finishes the restart by hand
-        took(&o, report("DOTA_GAMERULES_STATE_STRATEGY_TIME", Some("npc_dota_hero_luna")));
-        o.core().match_watch.step = Some("force");
-        on_running(&o, false);
-        assert_eq!(applied(&o).as_deref(), Some("luna"));
-        assert_eq!(o.core().match_watch.step, None);
-        // any other close, in the game or after it, takes her looks off
-        o.core().match_watch.step = None;
-        for phase in ["DOTA_GAMERULES_STATE_GAME_IN_PROGRESS", "DOTA_GAMERULES_STATE_POST_GAME"] {
-            set_applied(&o, Some("luna"));
-            took(&o, report(phase, Some("npc_dota_hero_luna")));
-            on_running(&o, false);
-            assert_eq!(applied(&o), None, "{phase}");
-        }
-        drop(o);
-        let _ = std::fs::remove_dir_all(ud);
-    }
-}
+#[path = "owner_match_tests.rs"]
+mod tests;

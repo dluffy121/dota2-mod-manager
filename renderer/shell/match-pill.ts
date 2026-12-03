@@ -4,12 +4,12 @@
 import type { MatchState } from '../api/app.ts';
 import { heroName } from '../ui/hero-name.ts';
 
-/** idle: off; wait: on, Dota silent or a step under way; warn: something the player has to do;
+/** idle: off; wait: on, Dota silent or a step under way; warn: something the player has to look at;
  * live: Dota posting */
 export type PillTone = 'idle' | 'wait' | 'warn' | 'live';
 
 export interface PillAction {
-  kind: 'restart' | 'force';
+  kind: 'restart' | 'force' | 'cancel';
   label: string;
   title: string;
 }
@@ -17,23 +17,25 @@ export interface PillAction {
 export interface PillModel {
   on: boolean;
   tone: PillTone;
-  /** the words beside the switch; empty while match mode is off */
+  /** the words beside the switch; empty while match mode is off, or when a warning icon stands for them */
   text: string;
   /** what hovering the words says */
   title: string;
   /** luna: the portrait beside the words */
   heroId: string | null;
-  /** the words copy -gamestateintegration and open Dota's properties in Steam */
-  steam: boolean;
   /** the button after the words */
   action: PillAction | null;
   /** the game has this hero's looks and no other's */
   done: boolean;
   /** Restart & play is under way: the switch waits */
   busy: boolean;
+  /** the words open the dialog, and say so with an arrow */
+  chevron: boolean;
+  /** Dota is running and silent: a warning icon in place of words */
+  warnIcon: boolean;
 }
 
-/** What the words copy for Steam's launch options. */
+/** What the dialog copies for Steam's launch options. */
 export const LAUNCH_FLAG = '-gamestateintegration';
 
 const PREFIX = 'DOTA_GAMERULES_STATE_';
@@ -57,17 +59,17 @@ export function phaseWords(phase: string | null): string {
   }
 }
 
-/** Restart & play's steps, while one runs. */
+/** Restart & play's steps, while one runs: by hand or by Auto close, the same words. */
 function stepModel(s: MatchState, base: Omit<PillModel, 'tone' | 'text' | 'title'>): PillModel | null {
   const hero = heroName(s.appliedName || s.heroName || '');
   switch (s.step) {
     case 'closing':
-      return { ...base, busy: true, tone: 'wait', text: L`Закрываю Dota…`, title: L`Dota закрывается, чтобы собрать образ ${hero}.` };
+      return { ...base, busy: true, tone: 'wait', text: L`Закрываю Dota…`, title: L`Dota закрывается, чтобы применить образ ${hero}.` };
     case 'force':
       return { ...base, tone: 'warn', text: L`Dota не закрылась`, title: L`Dota не закрылась за 5 секунд.`,
         action: { kind: 'force', label: L`Закрыть принудительно`, title: L`Завершить Dota, как это делает диспетчер задач` } };
     case 'building':
-      return { ...base, busy: true, tone: 'wait', text: L`Собираю образ ${hero}…`, title: L`Собираю образ ${hero}, потом Dota запустится снова.` };
+      return { ...base, busy: true, tone: 'wait', text: L`Применяю образ ${hero}…`, title: L`Применяю образ ${hero}, потом Dota запустится снова.` };
     case 'starting':
       return { ...base, busy: true, tone: 'wait', text: L`Запускаю Dota…`, title: L`Когда Dota откроется, нажми «Переподключиться».` };
     default:
@@ -75,23 +77,26 @@ function stepModel(s: MatchState, base: Omit<PillModel, 'tone' | 'text' | 'title
   }
 }
 
-export function pillModel(s: MatchState | null): PillModel {
-  const base = { on: true, heroId: null, steam: false, action: null, done: false, busy: false };
+/** `countdownMs`: what is left of Auto close's countdown now, which the pill ticks down itself
+ * between the states Rust sends. */
+export function pillModel(s: MatchState | null, countdownMs: number | null = s?.countdownMs ?? null): PillModel {
+  const base = { on: true, heroId: null, action: null, done: false, busy: false, chevron: true, warnIcon: false };
   if (!s?.on) {
-    return { ...base, on: false, tone: 'idle', text: '',
-      title: L`Матч-режим: в матче образы из Конструктора героев только на твоём герое, у остальных игроков их собственные предметы.` };
+    return { ...base, on: false, chevron: false, tone: 'idle', text: '',
+      title: L`Матч-режим: нажми, чтобы узнать подробности и включить.` };
   }
   const step = stepModel(s, { ...base, heroId: s.applied });
   if (step) return step;
   if (s.error) return { ...base, tone: 'warn', text: L`Порт занят`, title: s.error };
   if (!s.heard) {
-    if (s.flag === false) {
-      return { ...base, tone: 'warn', steam: true, text: L`Нужен «-gamestateintegration»`,
-        title: L`Dota сообщает о матче, только если её запускают с параметром «-gamestateintegration». «Играть» здесь добавляет его сам, а Steam спросит, можно ли. Чтобы он был и при запуске из Steam, нажми: параметр скопируется и откроются свойства Dota 2 в Steam, вставь его в параметры запуска.` };
-    }
     if (s.restart) {
       return { ...base, tone: 'wait', text: L`Перезапусти Dota`,
         title: L`Файл для Dota на месте, но она прочитает его только при следующем запуске.` };
+    }
+    // Dota is open and has said nothing for a minute: the launch option, mostly. Closed, it is just waiting
+    if (s.silent) {
+      return { ...base, tone: 'warn', warnIcon: true, text: '',
+        title: L`Dota запущена, но не сообщает о матче. Нужен параметр «-gamestateintegration»: нажми, чтобы узнать, как его добавить.` };
     }
     return { ...base, tone: 'wait', text: L`Ждёт Dota`, title: L`Dota сообщит о матче, когда запустится.` };
   }
@@ -108,14 +113,20 @@ export function pillModel(s: MatchState | null): PillModel {
   if (!s.looks && !s.applied) {
     return { ...live, title: L`Для ${hero} в Конструкторе героев ничего не надето, перезапуск не нужен.` };
   }
-  return { ...live, title: L`Dota сообщила: ${hero}, ${phase}.`,
+  if (countdownMs !== null) {
+    return { ...live, tone: 'wait', text: L`Перезапуск через ${Math.max(1, Math.ceil(countdownMs / 1000))}…`,
+      title: L`Автозакрытие перезапустит Dota с образом ${hero}.`,
+      action: { kind: 'cancel', label: L`Отмена`, title: L`Не перезапускать Dota для этого героя` } };
+  }
+  // a swapped hero is not restarted for by itself: the wrong looks would come back
+  const swapped = s.swapped ? ` ${L`Герой сменился: автозакрытие в этом матче выключено.`}` : '';
+  return { ...live, title: L`Dota сообщила: ${hero}, ${phase}.` + swapped,
     action: { kind: 'restart', label: L`Перезапустить и играть`,
-      title: L`Закрыть Dota, собрать образ ${hero} и запустить её снова. Затем нажми «Переподключиться».` } };
+      title: L`Закрыть Dota, применить образ ${hero} и запустить её снова. Затем нажми «Переподключиться».` } };
 }
 
-/** The toast after a Restart & play build. */
-export function builtWords(b: { heroName: string; ms: number; error: string | null }): string {
+/** The toast after a Restart & play build. A build that failed says nothing here: Dota starts all the same. */
+export function builtWords(b: { heroName: string; ms: number }): string {
   const hero = heroName(b.heroName);
-  if (b.error) return L`Образ ${hero} не собрался: ${b.error}. Dota запускается без него.`;
-  return L`Образ ${hero} собран за ${(b.ms / 1000).toFixed(1)} с`;
+  return L`Образ ${hero} применён за ${(b.ms / 1000).toFixed(1)} с`;
 }

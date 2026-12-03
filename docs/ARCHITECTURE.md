@@ -50,7 +50,7 @@ else, and the window e2e fails on any refusal in the app's log.
 | `item_builder/` | 33 | The item builder: what a pick writes, its effects, styles, sets, sounds and the look on everybody. |
 | `looks/` | 43 | Looks beyond items: the menu, the map, the HUD, cursors, recolours, effect edits. |
 | `models/` | 34 | Models, particles and the 3D preview. |
-| `owner/` | 38 | The state the window talks to: one owner of settings, the library and the services, and its channels. |
+| `owner/` | 39 | The state the window talks to: one owner of settings, the library and the services, and its channels. |
 | `presets/` | 9 | Presets: links, .d2mm files, the plan, ready-made sets, the ones the community publishes. |
 | `schema/` | 16 | The item table (items_game): reading, merging, building and deploying it, undoing a build, and what match mode holds back. |
 | `tools/` | 9 | Valve's tools and the programs the app runs: the resource compiler, Wine, Workshop Tools, the creator. |
@@ -316,9 +316,23 @@ asked to close (and ended, if the player says so, when it does not), the hero's 
 and Dota is started through Play's own path; the player reconnects. Restart & play's own close is
 the only one that keeps the hero for the reconnect. Every other close, a quit in the game or a
 crash, builds no hero's looks again, since the app cannot tell the two apart and nobody should be
-left in the player's looks. The pill in the status bar is
-`renderer/shell/MatchPill.tsx`, and the Hero builder's pause marks, on the heroes whose looks are
-held, read `renderer/shell/match-state.ts`.
+left in the player's looks.
+
+**Auto close** (`matchAutoClose`, off by default) does Restart & play by itself five seconds after
+the hero is named in the draft, with a countdown in the pill the player can cancel. It restarts
+only in hero selection and strategy time, so switching it on in the middle of a game does not take
+the player out of it, and never for a swap with another player: `owner_match.rs` keeps the first
+hero Dota named in a match, by match id, and a different one later in the same match ends Auto
+close for that match, since Dota would come back wearing the looks of the hero before. A cancel
+holds for that hero in that match. A build that fails is not reported: Dota is started all the same.
+
+**The pill and its dialog.** The pill is `renderer/shell/MatchPill.tsx`. With match mode off its
+switch opens the dialog (`renderer/shell/MatchDialog.tsx`), whose own switch turns it on; with it on,
+one click turns it off. The dialog says what the mode asks of the player (a restart in the draft, and
+the risk of a late reconnect on a slow machine), holds the Auto close switch, and explains the launch
+option. The status words open the same dialog. A Dota that has run for a minute without a post shows a
+warning icon, and the window reads Steam's launch options again whenever it comes back in focus. The
+Hero builder's pause marks, on the heroes whose looks are held, read `renderer/shell/match-state.ts`.
 
 Imported paks and arcana recolours are their own paks and are not held yet.
 

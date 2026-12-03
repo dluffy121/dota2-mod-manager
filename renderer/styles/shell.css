@@ -502,6 +502,10 @@ html[data-platform="macos"] .tb-controls { display: none; }
 button.match-status { cursor: pointer; -webkit-app-region: no-drag; --drag: 0; }
 button.match-status:hover { background: var(--surface-hover); }
 button.match-status:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+/* an arrow beside the words says they open something, and turns over once they have */
+.match-chev { font-size: 17px; flex-shrink: 0; color: var(--text-faint); transition: transform var(--dur-fast) var(--ease-standard); }
+.match-chev.open { transform: rotate(180deg); }
+.match-warn { font-size: 18px; color: var(--warning); flex-shrink: 0; }
 .match-hero { height: 22px; width: auto; border-radius: 4px; flex-shrink: 0; }
 .match-done { font-size: 16px; color: var(--success); flex-shrink: 0; }
 /* Restart & play, and Force close when Dota would not close: the pill's one thing to press */
@@ -516,6 +520,39 @@ button.match-status:focus-visible { outline: 2px solid var(--primary); outline-o
 .match-action:hover { background: var(--surface-hover); }
 .match-action:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .match-action[disabled] { opacity: 0.5; cursor: default; }
+
+/* the dialog the pill opens: above the bar, outside the group that clips what overflows it */
+.sb-match { position: relative; display: inline-flex; align-items: center; }
+.match-dialog {
+  position: absolute; bottom: calc(100% + var(--space-2)); left: 0; z-index: var(--z-toast);
+  width: 360px; max-width: calc(100vw - var(--space-6)); box-sizing: border-box;
+  display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--surface-solid); box-shadow: var(--shadow-3);
+  font-size: var(--text-sm); color: var(--text); white-space: normal;
+  animation: ctxIn var(--dur-fast) var(--ease-decelerate);
+}
+.md-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.md-title, .md-label { font-weight: 700; }
+.md-title { font-size: var(--text-md, 15px); }
+.md-note, .md-warn, .md-state { margin: 0; color: var(--text-muted); line-height: 1.45; }
+.md-warn { display: flex; gap: var(--space-2); align-items: flex-start; color: var(--warning); }
+.md-warn .ms { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
+.md-state { padding-top: var(--space-2); border-top: 1px solid var(--border); }
+.md-flag { display: flex; flex-direction: column; gap: var(--space-1); padding-top: var(--space-2); border-top: 1px solid var(--border); }
+.md-flag-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-1); }
+.md-flag-state { color: var(--text-muted); }
+.md-flag-state.warn { color: var(--warning); }
+/* the status bar's switch, without the pill around it */
+.md-switch {
+  display: inline-flex; align-items: center; padding: var(--space-1); border: none; background: none;
+  cursor: pointer; border-radius: var(--radius-full);
+}
+.md-switch .mods-switch-track { background: var(--border-strong); }
+.md-switch.on .mods-switch-track { background: var(--success); }
+.md-switch.on .mods-switch-thumb { transform: translateX(14px); }
+.md-switch:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.md-switch[disabled] { opacity: 0.5; cursor: default; }
 
 /* safe mode: off isn't a failure state like "mods: off" is, so it gets amber, not red */
 .safe-switch-icon { font-size: 15px; color: var(--text-faint); }

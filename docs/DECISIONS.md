@@ -556,6 +556,14 @@ moved the ticks, the looks and the presets with every match, and a crash in betw
 them off. The hold lives in the build's copy of the records only, so turning match mode off has
 nothing to put back.
 
+Auto close restarts a live game without being asked each time, which is why it is off until the
+player switches it on, shows a countdown with a way out, works only in the draft, and stands down
+for a hero swapped with another player. A swap changes the hero after the looks were built for the
+one before, and the player comes back to the wrong looks. Turning match mode on takes two clicks,
+the first of which opens the dialog that says a restart is needed and that a late reconnect on a
+slow machine can cost a penalty. A failed build is not reported: Dota starts without the looks, and
+a missed reconnect costs more than a missing look.
+
 Two things follow from Dota's side. Dota posts nothing without `-gamestateintegration`; Play adds
 it when Steam's options lack it, and Steam asks the player to confirm each time. Whether Steam adds
 a link's arguments to the saved launch options or replaces them is written down nowhere, so the

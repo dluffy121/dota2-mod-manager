@@ -7,6 +7,18 @@ let current: MatchState | null = null;
 const listeners = new Set<(s: MatchState) => void>();
 let watching = false;
 
+function set(s: MatchState): void {
+  current = s;
+  for (const cb of listeners) cb(s);
+}
+
+/** The state asked for again, with Steam's launch options read anew: when the window comes back in
+ * focus (the player may have edited them in Steam), and when the dialog opens. A few KB read and a
+ * regex, so no gate. */
+export function refreshMatch(check = true): void {
+  void window.api.match.state(check).then(set).catch(() => {});
+}
+
 /** The last state Rust told, or null before the first. */
 export const matchNow = (): MatchState | null => current;
 
@@ -18,12 +30,11 @@ export function onMatch(cb: (s: MatchState) => void): void {
 export function watchMatch(): void {
   if (watching) return;
   watching = true;
-  const set = (s: MatchState) => {
-    current = s;
-    for (const cb of listeners) cb(s);
-  };
-  void window.api.match.state().then(set).catch(() => {});
+  refreshMatch(false);
   window.api.match.onChanged(set);
+  const back = () => { if (current?.on) refreshMatch(true); };
+  window.addEventListener('focus', back);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) back(); });
 }
 
 const short = (hero: string): string => hero.replace(/^npc_dota_hero_/, '');

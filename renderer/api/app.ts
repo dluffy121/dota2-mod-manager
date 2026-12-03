@@ -234,17 +234,33 @@ export interface MatchState {
   looks: number;
   /** where Restart & play is; force: Dota did not close when asked */
   step: 'closing' | 'force' | 'building' | 'starting' | null;
+  /** Dota is running */
+  dotaRunning: boolean;
+  /** Dota has run a minute without a report: the launch option is missing, or Dota was started
+   * before the file was there */
+  silent: boolean;
+  /** Auto close: restarts Dota by itself when the hero is picked (settings matchAutoClose) */
+  auto: boolean;
+  /** the hero changed during this match, a swap: Auto close does not restart for it */
+  swapped: boolean;
+  /** Auto close's countdown, in ms from when this was sent; null when none runs */
+  countdownMs: number | null;
 }
 
 /** A Restart & play build done: how long it took, and why it failed if it did. */
 export interface MatchBuilt { heroId: string; heroName: string; ms: number; error: string | null }
 
 export interface MatchApi {
-  state: () => Promise<MatchState>;
+  /** with `check`, Steam's launch options are read even with match mode off */
+  state: (check?: boolean) => Promise<MatchState>;
   /** on writes the file Dota reads at its start and opens the listener; off takes both away */
   setEnabled: (on: boolean) => Promise<Reply<Partial<MatchState>>>;
   /** close Dota (end it with force), build the reported hero's looks, start Dota again */
   restart: (force?: boolean) => Promise<Reply<Partial<MatchState>>>;
+  /** Auto close on or off */
+  setAuto: (on: boolean) => Promise<Reply<Partial<MatchState>>>;
+  /** no automatic restart for this hero in this match */
+  cancelAuto: () => Promise<Reply<Partial<MatchState>>>;
   onChanged: (cb: (s: MatchState) => void) => void;
   onBuilt: (cb: (b: MatchBuilt) => void) => void;
 }
