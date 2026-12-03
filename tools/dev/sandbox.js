@@ -411,9 +411,9 @@ function buildGameTree() {
 }
 
 function findDotaGamePathSync() {
-  // findDotaGamePath is async; the registry and libraryfolder walks it does are optional here, so
-  // the standard Steam folder of each platform is tried and nothing else, falling back to null
-  // rather than making seed() await it.
+  // findDotaGamePath is async; its registry walk is optional here, so the standard Steam folder of
+  // each platform is tried, then the libraries those Steams list, falling back to null rather than
+  // making seed() await it.
   const roots = process.platform === 'darwin'
     ? [path.join(os.homedir(), 'Library', 'Application Support', 'Steam')]
     : 'CDEFGH'.split('').flatMap((drive) => [
@@ -422,11 +422,24 @@ function findDotaGamePathSync() {
       `${drive}:\\Steam`,
       `${drive}:\\SteamLibrary`,
     ]);
-  for (const lib of roots) {
+  for (const lib of [...roots, ...steamLibraries(roots)]) {
     const game = path.join(lib, 'steamapps', 'common', 'dota 2 beta', 'game');
     if (fs.existsSync(path.join(game, 'dota', 'pak01_dir.vpk'))) return game;
   }
   return null;
+}
+
+// The libraries a Steam folder lists in steamapps/libraryfolders.vdf. A library in a folder of the
+// person's own choosing (E:\Games\SteamLibrary) is in no list of usual places, and a sandbox seeded
+// without the real game gets a one-item stub schema and an empty Hero builder.
+function steamLibraries(roots) {
+  const out = [];
+  for (const root of roots) {
+    let text;
+    try { text = fs.readFileSync(path.join(root, 'steamapps', 'libraryfolders.vdf'), 'utf8'); } catch { continue; }
+    for (const m of text.matchAll(/"path"\s+"((?:\\.|[^"\\])*)"/g)) out.push(m[1].replace(/\\\\/g, '\\'));
+  }
+  return out;
 }
 
 function snapshotPristine() {
